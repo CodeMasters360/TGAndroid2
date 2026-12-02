@@ -1,8 +1,5 @@
 name: Build Telegram Android
 
-# Put this file in your own repo at: .github/workflows/build-telegram-android.yml
-# Then run it from the "Actions" tab -> "Build Telegram Android" -> "Run workflow".
-
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +22,6 @@ jobs:
     timeout-minutes: 180
 
     steps:
-      # The native (NDK) build is large; free some space on the runner first.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift || true
@@ -46,7 +42,6 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      # Versions from the repo README: Android SDK 36, NDK 27.2.12479018
       - name: Install Android SDK / NDK / CMake
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -58,8 +53,14 @@ jobs:
             "cmake;3.22.1" \
             "cmake;3.10.2.4988404"
 
-      # OPTIONAL: use your own api_id / api_hash (https://my.telegram.org -> API development tools).
-      # Add them as repo secrets: TG_APP_ID, TG_APP_HASH. Skipped if not set.
+      # رفع ارور: حذف ویژگی‌های منسوخ شده از gradle.properties
+      - name: Fix gradle.properties
+        run: |
+          if [ -f gradle.properties ]; then
+            sed -i '/android.defaults.buildfeatures.buildconfig/d' gradle.properties
+            echo "Removed deprecated android.defaults.buildfeatures.buildconfig"
+          fi
+
       - name: Set your own api_id / api_hash (optional)
         env:
           TG_APP_ID: ${{ secrets.TG_APP_ID }}
@@ -74,10 +75,6 @@ jobs:
             echo "No TG_APP_ID/TG_APP_HASH secrets -> using values from the repo"
           fi
 
-      # OPTIONAL: sign with your own keystore. Repo secrets:
-      #   KEYSTORE_BASE64 (run: base64 -w0 release.keystore), RELEASE_STORE_PASSWORD,
-      #   RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
-      # Without them, the dummy keystore from the repo is used (APK still installs fine).
       - name: Use your own keystore (optional)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -89,17 +86,12 @@ jobs:
             echo "No KEYSTORE_BASE64 secret -> using the repo's dummy keystore"
           fi
 
-      # OPTIONAL: Firebase config for push notifications (FCM).
-      # Secret: GOOGLE_SERVICES_JSON_BASE64  (create it with: base64 -w0 google-services.json)
-      # The Firebase project needs an Android app whose package name matches the variant you build
-      # (org.telegram.messenger / org.telegram.messenger.beta / org.telegram.messenger.web).
       - name: Add your google-services.json (optional)
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > /tmp/google-services.json
-            # overwrite every existing copy in the repo; if none exist, put it in the app module
             FOUND=$(find . -name google-services.json -not -path "*/build/*")
             if [ -z "$FOUND" ]; then FOUND="./TMessagesProj_App/google-services.json"; fi
             for f in $FOUND; do cp /tmp/google-services.json "$f"; echo "wrote $f"; done
