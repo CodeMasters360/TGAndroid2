@@ -75,8 +75,22 @@ jobs:
       - name: Configure Application ID for play2 variant
         if: ${{ inputs.variant == 'play2' }}
         run: |
-          echo "Patching applicationId to org.telegram.messenger2"
-          find . -name "build.gradle" -exec sed -i 's/applicationId "org.telegram.messenger"/applicationId "org.telegram.messenger2"/g' {} +
+          echo "=== Patching Application ID to org.telegram.messenger2 ==="
+          
+          # 1. Patch all Gradle files (Groovy & Kotlin DSL)
+          find . -type f \( -name "*.gradle" -o -name "*.gradle.kts" \) -exec sed -i -E "s/(applicationId[[:space:]]*=?[[:space:]]*['\"])org\.telegram\.messenger(['\"])/\1org.telegram.messenger2\2/g" {} +
+
+          # 2. Patch AndroidManifest.xml files if hardcoded
+          find . -type f -name "AndroidManifest.xml" -exec sed -i -E 's/package="org\.telegram\.messenger"/package="org.telegram.messenger2"/g' {} +
+          find . -type f -name "AndroidManifest.xml" -exec sed -i -E 's/"org\.telegram\.messenger\.provider"/"org.telegram.messenger2.provider"/g' {} +
+
+          # 3. Patch BuildVars.java if referenced
+          find . -type f -name "BuildVars.java" -exec sed -i 's/"org.telegram.messenger"/"org.telegram.messenger2"/g' {} +
+
+          # 4. Verify in logs to confirm replacement
+          echo "--- Verification: Checking TMessagesProj_App build files ---"
+          grep -rn "org.telegram.messenger2" TMessagesProj_App/ || grep -rn "org.telegram.messenger2" TMessagesProj/ || true
+          echo "=== Application ID Patch Completed ==="
 
       - name: Set api_id and api_hash
         env:
