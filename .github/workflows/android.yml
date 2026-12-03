@@ -72,24 +72,33 @@ jobs:
             echo "Removed deprecated android.defaults.buildfeatures.buildconfig"
           fi
 
+      # The real applicationId is NOT written in the module build.gradle files.
+      # They all use:  defaultConfig.applicationId = APP_PACKAGE
+      # and APP_PACKAGE is defined in gradle.properties -> that's the line to change.
       - name: Configure Application ID for play2 variant
         if: ${{ inputs.variant == 'play2' }}
         run: |
-          echo "=== Patching Application ID to org.telegram.messenger2 ==="
-          
-          # 1. Patch all Gradle files (Groovy & Kotlin DSL)
-          find . -type f \( -name "*.gradle" -o -name "*.gradle.kts" \) -exec sed -i -E "s/(applicationId[[:space:]]*=?[[:space:]]*['\"])org\.telegram\.messenger(['\"])/\1org.telegram.messenger2\2/g" {} +
+          PKG="org.telegram.messenger2"
+          echo "=== Patching Application ID to $PKG ==="
 
-          # 2. Patch AndroidManifest.xml files if hardcoded
-          find . -type f -name "AndroidManifest.xml" -exec sed -i -E 's/package="org\.telegram\.messenger"/package="org.telegram.messenger2"/g' {} +
-          find . -type f -name "AndroidManifest.xml" -exec sed -i -E 's/"org\.telegram\.messenger\.provider"/"org.telegram.messenger2.provider"/g' {} +
+          # 1. applicationId (read by every app module through APP_PACKAGE)
+          sed -i -E "s/^APP_PACKAGE=.*/APP_PACKAGE=${PKG}/" gradle.properties
+          grep -q "^APP_PACKAGE=${PKG}$" gradle.properties || { echo "ERROR: APP_PACKAGE patch failed"; exit 1; }
 
-          # 3. Patch BuildVars.java if referenced
-          find . -type f -name "BuildVars.java" -exec sed -i 's/"org.telegram.messenger"/"org.telegram.messenger2"/g' {} +
+          # 2. google-services plugin fails if the package is missing from google-services.json
+          #    (if you add your own json via secret below, register ${PKG} in Firebase too)
+          find . -name google-services.json -not -path "*/build/*" -exec \
+            sed -i -E "s/(\"package_name\"[[:space:]]*:[[:space:]]*\")org\.telegram\.messenger(\")/\1${PKG}\2/" {} +
 
-          # 4. Verify in logs to confirm replacement
-          echo "--- Verification: Checking TMessagesProj_App build files ---"
-          grep -rn "org.telegram.messenger2" TMessagesProj_App/ || grep -rn "org.telegram.messenger2" TMessagesProj/ || true
+          # 3. contact-sync account type, so the two apps don't share one authenticator
+          sed -i "s/\"org\.telegram\.messenger\"/\"${PKG}\"/g" \
+            TMessagesProj/src/main/res/xml/auth.xml \
+            TMessagesProj/src/main/res/xml/sync_contacts.xml \
+            TMessagesProj/src/main/java/org/telegram/messenger/ContactsController.java
+
+          echo "--- Verification ---"
+          grep -n "^APP_PACKAGE" gradle.properties
+          grep -rn "package_name" TMessagesProj_App/google-services.json
           echo "=== Application ID Patch Completed ==="
 
       - name: Set api_id and api_hash
@@ -158,6 +167,15 @@ jobs:
 
           chmod +x gradlew
           ./gradlew "$TASK" --no-daemon --stacktrace "${EXTRA[@]}"
+
+      # Prints the real package name of the built APK(s) so you can confirm it before installing.
+      - name: Show APK package name
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          for apk in $(find . -path "*/build/outputs/apk/*" -name "*.apk"); do
+            echo "== $apk"
+            "$AAPT2" dump badging "$apk" | grep -m1 "^package:" || true
+          done
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
